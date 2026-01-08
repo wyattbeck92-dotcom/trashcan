@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Trashcan Business Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body { font-family: Arial, sans-serif; background: #f1f5f9; display: flex; justify-content: center; margin-top: 20px; }
+.app { background: white; width: 480px; padding: 20px; border-radius: 8px; box-shadow: 0 10px 20px rgba(0,0,0,0.15); }
+h2,h3 { text-align: center; margin-top: 10px; }
+input, select, button { width: 100%; padding: 8px; margin: 6px 0; }
+button { background: #2563eb; color: white; border: none; cursor: pointer; }
+button:hover { background: #1e40af; }
+.section { border-top: 2px solid #e5e7eb; margin-top: 15px; padding-top: 10px; }
+.summary div { background: #e5e7eb; padding: 8px; margin: 5px 0; border-radius: 5px; font-weight: bold; }
+ul { list-style: none; padding: 0; max-height: 120px; overflow-y: auto; }
+li { display: flex; justify-content: space-between; border-bottom: 1px solid #ddd; padding: 6px; }
+.logout { background: #ef4444; margin-top: 10px; }
+canvas { margin-top: 15px; }
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div class="app" id="loginApp">
+  <h2>Business Login</h2>
+  <input id="username" placeholder="Username">
+  <input id="password" placeholder="Password">
+  <button onclick="login()">Login</button>
+  <button onclick="register()">Register</button>
+</div>
+
+<!-- MAIN APP -->
+<div class="app" id="businessApp" style="display:none">
+
+  <h2>Trashcan Business Tracker</h2>
+
+  <!-- SUMMARY -->
+  <h3>Total Revenue: $<span id="revenue">0</span></h3>
+  <div class="summary">
+    <div>Business (20%): $<span id="businessFund">0</span></div>
+    <div>Personal (20%): $<span id="personalFund">0</span></div>
+    <div>Savings (60%): $<span id="savingsFund">0</span></div>
+    <div>Expenses: $<span id="expenseTotal">0</span></div>
+    <div>Net Profit: $<span id="netProfit">0</span></div>
+  </div>
+
+  <!-- JOBS -->
+  <div class="section">
+    <h3>Add Job</h3>
+    <input id="jobDate" type="date">
+    <input id="customerName" placeholder="Customer Name">
+    <input id="customerAddress" placeholder="Customer Address">
+    <select id="cans">
+      <option value="1">1 Trashcan ($10)</option>
+      <option value="2">2 Trashcans ($18)</option>
+      <option value="3">3 Trashcans ($25)</option>
+    </select>
+    <button onclick="addJob()">Add Job</button>
+    <ul id="jobList"></ul>
+  </div>
+
+  <!-- EXPENSES -->
+  <div class="section">
+    <h3>Expenses</h3>
+    <input id="expenseDate" type="date">
+    <input id="expenseName" placeholder="Expense (gas, supplies, etc)">
+    <input id="expenseAmount" type="number" placeholder="Amount">
+    <button onclick="addExpense()">Add Expense</button>
+    <ul id="expenseList"></ul>
+  </div>
+
+  <!-- TIME -->
+  <div class="section">
+    <h3>Time Worked</h3>
+    <input id="hoursDate" type="date">
+    <input id="hoursWorked" type="number" step="0.1" placeholder="Hours worked">
+    <button onclick="addHours()">Add Hours</button>
+    <ul id="hoursList"></ul>
+    <div><strong>Total Hours:</strong> <span id="totalHours">0</span></div>
+    <div><strong>Earnings / Hour:</strong> $<span id="perHour">0</span></div>
+  </div>
+
+  <canvas id="moneyChart"></canvas>
+  <button class="logout" onclick="logout()">Logout</button>
+</div>
+
+<script>
+// ==== INPUT ELEMENTS ====
+const jobDate = document.getElementById("jobDate");
+const customerName = document.getElementById("customerName");
+const customerAddress = document.getElementById("customerAddress");
+const cans = document.getElementById("cans");
+
+const expenseDate = document.getElementById("expenseDate");
+const expenseName = document.getElementById("expenseName");
+const expenseAmount = document.getElementById("expenseAmount");
+
+const hoursDate = document.getElementById("hoursDate");
+const hoursWorked = document.getElementById("hoursWorked");
+
+// Summary elements
+const revenueEl = document.getElementById("revenue");
+const businessFund = document.getElementById("businessFund");
+const personalFund = document.getElementById("personalFund");
+const savingsFund = document.getElementById("savingsFund");
+const expenseTotal = document.getElementById("expenseTotal");
+const netProfit = document.getElementById("netProfit");
+const totalHours = document.getElementById("totalHours");
+const perHour = document.getElementById("perHour");
+
+// Lists
+const jobList = document.getElementById("jobList");
+const expenseList = document.getElementById("expenseList");
+const hoursList = document.getElementById("hoursList");
+
+let users = JSON.parse(localStorage.getItem("trashUsers")) || {};
+let currentUser = localStorage.getItem("trashCurrentUser");
+let chart;
+
+if(currentUser) showApp();
+
+// ==== LOGIN / REGISTER ====
+function register(){
+  const u = username.value;
+  if(!u) return alert("Enter username");
+  if(users[u]) return alert("User exists");
+  users[u] = {jobs:[], expenses:[], hours:[]};
+  save();
+  alert("Registered! Now login.");
+}
+function login(){
+  const u = username.value;
+  if(!users[u]) return alert("User not found");
+  localStorage.setItem("trashCurrentUser", u);
+  currentUser = u;
+  showApp();
+}
+function logout(){
+  localStorage.removeItem("trashCurrentUser");
+  location.reload();
+}
+function showApp(){
+  loginApp.style.display="none";
+  businessApp.style.display="block";
+  render();
+}
+
+// ==== UTILITY ====
+function getPrice(c){return c==1?10:c==2?18:25;}
+
+// ==== ADD JOB ====
+function addJob(){
+  const date = jobDate.value || new Date().toISOString().split('T')[0];
+  const name = customerName.value || "Unknown";
+  const addr = customerAddress.value || "";
+  const price = getPrice(+cans.value);
+
+  users[currentUser].jobs.push({date,name,addr,price});
+  // clear inputs
+  jobDate.value=""; customerName.value=""; customerAddress.value="";
+  save(); render();
+}
+
+// ==== ADD EXPENSE ====
+function addExpense(){
+  const date = expenseDate.value || new Date().toISOString().split('T')[0];
+  const name = expenseName.value || "Unknown";
+  const amt = +expenseAmount.value;
+  if(amt <= 0) return;
+  users[currentUser].expenses.push({date,name,amt});
+  expenseDate.value=""; expenseName.value=""; expenseAmount.value="";
+  save(); render();
+}
+
+// ==== ADD HOURS ====
+function addHours(){
+  const date = hoursDate.value || new Date().toISOString().split('T')[0];
+  const h = +hoursWorked.value;
+  if(h <= 0) return;
+  users[currentUser].hours.push({date,h});
+  hoursDate.value=""; hoursWorked.value="";
+  save(); render();
+}
+
+// ==== SAVE ====
+function save(){
+  localStorage.setItem("trashUsers", JSON.stringify(users));
+}
+
+// ==== RENDER ====
+function render(){
+  const u = users[currentUser];
+
+  // Revenue
+  let revenue = u.jobs.reduce((s,j)=>s+j.price,0);
+  let expenses = u.expenses.reduce((s,e)=>s+e.amt,0);
+  let business = revenue*0.2;
+  let personal = revenue*0.2;
+  let savings = revenue*0.6;
+  let net = revenue - expenses;
+
+  revenueEl.textContent = revenue.toFixed(2);
+  businessFund.textContent = business.toFixed(2);
+  personalFund.textContent = personal.toFixed(2);
+  savingsFund.textContent = savings.toFixed(2);
+  expenseTotal.textContent = expenses.toFixed(2);
+  netProfit.textContent = net.toFixed(2);
+
+  // Jobs list
+  jobList.innerHTML = u.jobs.map((j,i)=>
+    `<li>${j.date} - ${j.name}, ${j.addr} ($${j.price}) 
+     <span onclick="u.jobs.splice(${i},1);save();render()">❌</span></li>`
+  ).join("");
+
+  // Expenses list
+  expenseList.innerHTML = u.expenses.map((e,i)=>
+    `<li>${e.date} - ${e.name} $${e.amt} 
+     <span onclick="u.expenses.splice(${i},1);save();render()">❌</span></li>`
+  ).join("");
+
+  // Hours list
+  hoursList.innerHTML = u.hours.map((h,i)=>
+    `<li>${h.date} - ${h.h} hours
+     <span onclick="u.hours.splice(${i},1);save();render()">❌</span></li>`
+  ).join("");
+
+  const totalH = u.hours.reduce((s,h)=>s+h.h,0);
+  totalHours.textContent = totalH.toFixed(1);
+  perHour.textContent = totalH ? (net/totalH).toFixed(2) : "0";
+
+  drawChart(business, personal, savings);
+}
+
+// ==== CHART ====
+function drawChart(b,p,s){
+  if(chart) chart.destroy();
+  chart = new Chart(moneyChart, {
+    type: "pie",
+    data: {
+      labels: ["Business","Personal","Savings"],
+      datasets:[{data:[b,p,s],backgroundColor:["#22c55e","#3b82f6","#f59e0b"]}]
+    }
+  });
+}
+</script>
+
+</body>
+</html>
